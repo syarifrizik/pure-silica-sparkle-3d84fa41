@@ -1,0 +1,2 @@
+ALTER TABLE public.equipment_category_settings ADD COLUMN IF NOT EXISTS uses_operator boolean NOT NULL DEFAULT true;
+ALTER TABLE public.equipment_templates ADD COLUMN IF NOT EXISTS uses_operator boolean DEFAULT true;

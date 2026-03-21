@@ -1,0 +1,158 @@
+
+-- Auto-approve trigger: when a submission is inserted and the link has auto_approve = true,
+-- automatically approve the submission and create/merge the operation_log
+CREATE OR REPLACE FUNCTION public.auto_approve_submission()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_link RECORD;
+  v_op_log_id uuid;
+  v_existing_log RECORD;
+  v_submission_data jsonb;
+  v_equipment_data jsonb;
+  v_eq jsonb;
+  v_trusted_submitters text[];
+  v_submitter_name text;
+  v_should_approve boolean := false;
+BEGIN
+  -- Only process pending submissions
+  IF NEW.status != 'pending' THEN
+    RETURN NEW;
+  END IF;
+
+  -- Skip edit requests
+  IF NEW.is_edit = true OR NEW.is_edit_request = true THEN
+    RETURN NEW;
+  END IF;
+
+  -- Get the link details
+  SELECT * INTO v_link FROM shareable_links WHERE id = NEW.link_id;
+  IF NOT FOUND OR v_link.auto_approve IS NOT TRUE THEN
+    RETURN NEW;
+  END IF;
+
+  -- Check trusted_submitters if specified
+  v_trusted_submitters := v_link.trusted_submitters;
+  v_submitter_name := LOWER(TRIM(COALESCE(NEW.submitted_by_name, '')));
+  
+  IF v_trusted_submitters IS NOT NULL AND array_length(v_trusted_submitters, 1) > 0 THEN
+    -- Check if submitter is in trusted list
+    v_should_approve := v_submitter_name = ANY(v_trusted_submitters);
+  ELSE
+    -- No trusted submitters restriction, approve all
+    v_should_approve := true;
+  END IF;
+
+  IF NOT v_should_approve THEN
+    RETURN NEW;
+  END IF;
+
+  -- Auto-approve: update submission status
+  NEW.status := 'approved';
+  NEW.reviewed_at := now();
+  NEW.reviewed_by := v_link.created_by;
+
+  -- Get submission data
+  v_submission_data := NEW.data;
+  v_equipment_data := COALESCE(NEW.equipment_data, '[]'::jsonb);
+
+  -- Check if operation_log for this date+shift already exists
+  SELECT id INTO v_existing_log FROM operation_logs
+    WHERE date = NEW.date AND shift = NEW.shift AND deleted_at IS NULL
+    LIMIT 1;
+
+  IF v_existing_log.id IS NOT NULL THEN
+    v_op_log_id := v_existing_log.id;
+    -- Update existing operation_log with new data (merge)
+    UPDATE operation_logs SET
+      mining_volume = COALESCE((v_submission_data->>'mining_volume')::numeric, mining_volume),
+      washing_volume = COALESCE((v_submission_data->>'washing_volume')::numeric, washing_volume),
+      barging_volume = COALESCE((v_submission_data->>'barging_volume')::numeric, barging_volume),
+      stock_ore = COALESCE((v_submission_data->>'stock_ore')::numeric, stock_ore),
+      weather = COALESCE(v_submission_data->>'weather', weather),
+      notes = COALESCE(v_submission_data->>'notes', notes),
+      pit_location = COALESCE(v_submission_data->>'pit_location', pit_location),
+      fuel_stock_start = COALESCE((v_submission_data->>'fuel_stock_start')::numeric, fuel_stock_start),
+      fuel_stock_end = COALESCE((v_submission_data->>'fuel_stock_end')::numeric, fuel_stock_end),
+      fuel_added = COALESCE((v_submission_data->>'fuel_added')::numeric, fuel_added),
+      auto_notes = COALESCE(auto_notes, '') || E'\n[Auto-approved: ' || COALESCE(NEW.submitted_by_name, 'Anonim') || ' @ ' || to_char(now(), 'DD/MM HH24:MI') || ']',
+      updated_at = now()
+    WHERE id = v_op_log_id;
+  ELSE
+    -- Create new operation_log
+    INSERT INTO operation_logs (
+      date, shift, created_by,
+      mining_volume, washing_volume, barging_volume, stock_ore,
+      weather, notes, pit_location,
+      fuel_stock_start, fuel_stock_end, fuel_added,
+      auto_notes, visibility
+    ) VALUES (
+      NEW.date, NEW.shift, v_link.created_by,
+      COALESCE((v_submission_data->>'mining_volume')::numeric, 0),
+      COALESCE((v_submission_data->>'washing_volume')::numeric, 0),
+      COALESCE((v_submission_data->>'barging_volume')::numeric, 0),
+      COALESCE((v_submission_data->>'stock_ore')::numeric, 0),
+      v_submission_data->>'weather',
+      v_submission_data->>'notes',
+      v_submission_data->>'pit_location',
+      COALESCE((v_submission_data->>'fuel_stock_start')::numeric, 0),
+      COALESCE((v_submission_data->>'fuel_stock_end')::numeric, 0),
+      COALESCE((v_submission_data->>'fuel_added')::numeric, 0),
+      '[Auto-approved: ' || COALESCE(NEW.submitted_by_name, 'Anonim') || ' @ ' || to_char(now(), 'DD/MM HH24:MI') || ']',
+      'team'
+    ) RETURNING id INTO v_op_log_id;
+  END IF;
+
+  -- Insert equipment logs
+  IF jsonb_array_length(v_equipment_data) > 0 THEN
+    -- Delete existing equipment logs for this operation_log (to avoid duplicates on merge)
+    DELETE FROM equipment_logs WHERE operation_log_id = v_op_log_id;
+    
+    FOR v_eq IN SELECT * FROM jsonb_array_elements(v_equipment_data)
+    LOOP
+      INSERT INTO equipment_logs (
+        operation_log_id, equipment_name, equipment_code,
+        operator_name, hm_start, hm_end, km_start, km_end,
+        fuel_filled, status, notes, uses_hm, uses_km, uses_fuel,
+        hm_pending, km_pending, fuel_pending, vendor, is_production
+      ) VALUES (
+        v_op_log_id,
+        COALESCE(v_eq->>'equipment_name', ''),
+        v_eq->>'equipment_code',
+        v_eq->>'operator_name',
+        (v_eq->>'hm_start')::numeric,
+        (v_eq->>'hm_end')::numeric,
+        (v_eq->>'km_start')::numeric,
+        (v_eq->>'km_end')::numeric,
+        (v_eq->>'fuel_used')::numeric,
+        COALESCE(v_eq->>'status', 'standby'),
+        v_eq->>'notes',
+        COALESCE((v_eq->>'uses_hm')::boolean, true),
+        COALESCE((v_eq->>'uses_km')::boolean, false),
+        COALESCE((v_eq->>'uses_fuel')::boolean, true),
+        COALESCE((v_eq->>'hm_pending')::boolean, false),
+        COALESCE((v_eq->>'km_pending')::boolean, false),
+        COALESCE((v_eq->>'fuel_pending')::boolean, false),
+        v_eq->>'vendor',
+        (v_eq->>'is_production')::boolean
+      );
+    END LOOP;
+  END IF;
+
+  -- Insert submission history
+  INSERT INTO submission_history (submission_id, changed_by, action, new_data)
+  VALUES (NEW.id, 'System (Auto-Approve)', 'approved', 
+    jsonb_build_object('data', v_submission_data, 'equipment_data', v_equipment_data));
+
+  RETURN NEW;
+END;
+$$;
+
+-- Create trigger BEFORE INSERT so we can modify NEW.status
+CREATE TRIGGER auto_approve_submission_trigger
+  BEFORE INSERT ON pending_submissions
+  FOR EACH ROW
+  EXECUTE FUNCTION auto_approve_submission();

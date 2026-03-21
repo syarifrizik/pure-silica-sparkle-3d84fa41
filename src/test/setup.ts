@@ -1,3 +1,4 @@
+// @ts-ignore - jest-dom extends vitest matchers
 import "@testing-library/jest-dom";
 
 Object.defineProperty(window, "matchMedia", {
