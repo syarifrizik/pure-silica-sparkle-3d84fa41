@@ -1331,9 +1331,7 @@ export function QuickInputTable({ equipments, onChange, onClose, categorySetting
                         })()}
                       </div>
                     </TableCell>
-                        </Button>
-                      </div>
-                    </TableCell>
+                  </TableRow>
                   </TableRow>
                 );
               })}
