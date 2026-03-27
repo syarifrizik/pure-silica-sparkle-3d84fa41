@@ -52,6 +52,8 @@ export function QuickInputTable({ equipments, onChange, onClose, categorySetting
   const [pasteStatus, setPasteStatus] = useState<{ field: string; count: number } | null>(null);
   const [activeCell, setActiveCell] = useState<CellRef | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
+  // Double-tap duplicate state
+  const [pendingDuplicate, setPendingDuplicate] = useState<{ index: number; timestamp: number } | null>(null);
   const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const tableRef = useRef<HTMLTableElement>(null);
   
@@ -693,37 +695,52 @@ export function QuickInputTable({ equipments, onChange, onClose, categorySetting
     onChange(updated);
   }, [equipments, onChange, saveToHistory]);
 
-  // Duplicate equipment row - same equipment identity but blank operator/HM/KM
+  // Duplicate equipment row with double-tap confirmation
   const duplicateEquipment = useCallback((index: number) => {
-    saveToHistory(equipments);
+    const now = Date.now();
     const source = equipments[index];
-    const duplicate: EquipmentLogInput = {
-      equipment_name: source.equipment_name,
-      equipment_code: source.equipment_code,
-      operator_name: '',
-      hm_start: '',
-      hm_end: '',
-      km_start: '',
-      km_end: '',
-      fuel_used: '',
-      status: 'standby',
-      notes: '',
-      uses_hm: source.uses_hm,
-      uses_km: source.uses_km,
-      uses_fuel: source.uses_fuel,
-      is_production: source.is_production,
-      hm_pending: false,
-      fuel_pending: false,
-      km_pending: false,
-      vendor: source.vendor,
-      category: source.category,
-    };
-    const updated = [...equipments];
-    updated.splice(index + 1, 0, duplicate);
-    onChange(updated);
-    // Focus the new row's operator
-    setTimeout(() => focusCell(index + 1, 'operator_name'), 100);
-  }, [equipments, onChange, saveToHistory, focusCell]);
+    
+    // Check if second tap within 3 seconds
+    if (pendingDuplicate && pendingDuplicate.index === index && (now - pendingDuplicate.timestamp) < 3000) {
+      setPendingDuplicate(null);
+      saveToHistory(equipments);
+      const duplicate: EquipmentLogInput = {
+        equipment_name: source.equipment_name,
+        equipment_code: source.equipment_code,
+        operator_name: '',
+        hm_start: '',
+        hm_end: '',
+        km_start: '',
+        km_end: '',
+        fuel_used: '',
+        status: 'standby',
+        notes: '',
+        uses_hm: source.uses_hm,
+        uses_km: source.uses_km,
+        uses_fuel: source.uses_fuel,
+        is_production: source.is_production,
+        hm_pending: false,
+        fuel_pending: false,
+        km_pending: false,
+        vendor: source.vendor,
+        category: source.category,
+      };
+      const updated = [...equipments];
+      updated.splice(index + 1, 0, duplicate);
+      onChange(updated);
+      setTimeout(() => focusCell(index + 1, 'operator_name'), 100);
+      return;
+    }
+    
+    // First tap
+    setPendingDuplicate({ index, timestamp: now });
+    setTimeout(() => {
+      setPendingDuplicate(prev => {
+        if (prev && prev.index === index && prev.timestamp === now) return null;
+        return prev;
+      });
+    }, 3000);
+  }, [equipments, onChange, saveToHistory, focusCell, pendingDuplicate]);
 
   // Calculate totals
   const totals = useMemo(() => {
