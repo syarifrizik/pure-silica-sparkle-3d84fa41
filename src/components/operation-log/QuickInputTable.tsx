@@ -1289,26 +1289,48 @@ export function QuickInputTable({ equipments, onChange, onClose, categorySetting
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="h-7 w-7 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                className={cn(
+                                  "h-7 w-7",
+                                  pendingDuplicate?.index === originalIndex
+                                    ? "text-amber-600 bg-amber-50 hover:bg-amber-100 animate-pulse"
+                                    : "text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                )}
                                 onClick={() => duplicateEquipment(originalIndex)}
                               >
                                 <Copy className="h-3.5 w-3.5" />
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent>
-                              <p className="text-xs">Duplikat baris (operator berbeda, unit sama)</p>
+                              <p className="text-xs">
+                                {pendingDuplicate?.index === originalIndex
+                                  ? `Tekan sekali lagi untuk duplikat ${eq.equipment_code || eq.equipment_name}`
+                                  : "Tekan 2x untuk duplikat (operator/HM berbeda, unit sama)"}
+                              </p>
                             </TooltipContent>
                           </Tooltip>
                         </TooltipProvider>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => deleteEquipment(originalIndex)}
-                          title="Hapus alat"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
+                        {/* Only show delete for duplicate rows (not first occurrence of each equipment_code) */}
+                        {(() => {
+                          const code = (eq.equipment_code || eq.equipment_name).toLowerCase().trim();
+                          const firstIdx = equipments.findIndex(e => 
+                            (e.equipment_code || e.equipment_name).toLowerCase().trim() === code
+                          );
+                          const isDuplicate = firstIdx !== originalIndex;
+                          return isDuplicate ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              onClick={() => deleteEquipment(originalIndex)}
+                              title="Hapus duplikat"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          ) : null;
+                        })()}
+                      </div>
+                    </TableCell>
                         </Button>
                       </div>
                     </TableCell>
