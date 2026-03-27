@@ -634,31 +634,50 @@ export function PublicEquipmentTable({
     setIsTable2Open(true);
   }, [equipmentData, onDataChange]);
 
-  // Duplicate equipment row (same unit, different operator/HM/KM)
+  // Duplicate equipment row with double-tap confirmation
   const handleDuplicateEquipment = useCallback((originalIndex: number) => {
+    const now = Date.now();
     const source = equipmentData[originalIndex];
-    const duplicate: EquipmentSubmission = {
-      equipment_name: source.equipment_name,
-      equipment_code: source.equipment_code,
-      operator_name: '',
-      hm_start: undefined,
-      hm_end: undefined,
-      km_start: undefined,
-      km_end: undefined,
-      fuel_used: undefined,
-      status: 'standby',
-      uses_hm: source.uses_hm,
-      uses_km: source.uses_km,
-      uses_fuel: source.uses_fuel,
-      is_production: source.is_production,
-      hm_pending: false,
-      fuel_pending: false,
-      _isDuplicate: true,
-    } as any;
-    const updated = [...equipmentData];
-    updated.splice(originalIndex + 1, 0, duplicate);
-    onDataChange(updated);
-  }, [equipmentData, onDataChange]);
+    const equipName = source.equipment_code || source.equipment_name;
+    
+    // Check if this is the second tap within 3 seconds
+    if (pendingDuplicate && pendingDuplicate.index === originalIndex && (now - pendingDuplicate.timestamp) < 3000) {
+      // Second tap - execute duplicate
+      setPendingDuplicate(null);
+      const duplicate: EquipmentSubmission = {
+        equipment_name: source.equipment_name,
+        equipment_code: source.equipment_code,
+        operator_name: '',
+        hm_start: undefined,
+        hm_end: undefined,
+        km_start: undefined,
+        km_end: undefined,
+        fuel_used: undefined,
+        status: 'standby',
+        uses_hm: source.uses_hm,
+        uses_km: source.uses_km,
+        uses_fuel: source.uses_fuel,
+        is_production: source.is_production,
+        hm_pending: false,
+        fuel_pending: false,
+        _isDuplicate: true,
+      } as any;
+      const updated = [...equipmentData];
+      updated.splice(originalIndex + 1, 0, duplicate);
+      onDataChange(updated);
+      return;
+    }
+    
+    // First tap - show info toast
+    setPendingDuplicate({ index: originalIndex, timestamp: now });
+    // Auto-reset after 3 seconds
+    setTimeout(() => {
+      setPendingDuplicate(prev => {
+        if (prev && prev.index === originalIndex && prev.timestamp === now) return null;
+        return prev;
+      });
+    }, 3000);
+  }, [equipmentData, onDataChange, pendingDuplicate]);
 
   // Validate manual equipment name
   const validateManualEquipmentName = useCallback((originalIndex: number, name: string) => {
