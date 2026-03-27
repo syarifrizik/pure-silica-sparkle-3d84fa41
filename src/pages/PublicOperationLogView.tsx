@@ -652,7 +652,12 @@ export default function PublicOperationLogView() {
                                         status: eq.status,
                                         is_production: eq.is_production !== false,
                                       }));
-                                      const operasiCount = eqLogs.filter(eq => eq.is_production && eq.status === 'operasi').length;
+                                      const uniqueOperasiCodes = new Set(
+                                        eqLogs.filter(eq => eq.is_production && eq.status === 'operasi')
+                                          .map(eq => (eq.equipment_code || eq.equipment_name || '').toLowerCase().trim())
+                                          .filter(k => k)
+                                      );
+                                      const operasiCount = uniqueOperasiCodes.size;
                                       const uniqueProdCodes = new Set<string>();
                                       eqLogs.forEach(eq => {
                                         if (!eq.is_production || eq.status === '-') return;

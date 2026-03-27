@@ -1155,39 +1155,61 @@ export function useBulkUpdateCategoryProduction() {
   });
 }
 
-// Hook to fetch the PREVIOUS DAY's NIGHT shift stock ore for automatic calculation
-// For PAGI shift on Date X → fetch stock_ore from MALAM shift on Date X-1
-// For MALAM shift on Date X → fetch stock_ore from MALAM shift on Date X-1
+// Hook to fetch the LATEST available stock_ore before current date+shift
+// Falls back to most recent available data if previous day has no records
 export function usePreviousDayStockOre(date: Date | null, currentShift: 'pagi' | 'malam') {
   return useQuery({
     queryKey: ["previous-day-stock-ore", date?.toISOString(), currentShift],
     queryFn: async () => {
       if (!date) return { stockOre: 0, washingPagi: 0 };
       
-      // Get previous day's night shift for stock ore baseline
-      const previousDate = format(subDays(date, 1), 'yyyy-MM-dd');
+      const currentDate = format(date, 'yyyy-MM-dd');
       
-      // Fetch previous night's stock ore
-      const { data: prevNightLog, error: prevError } = await supabase
+      // Strategy: find the latest stock_ore from any previous shift
+      // For PAGI on Date X: look for anything before (Date X, pagi)
+      // For MALAM on Date X: look for anything before (Date X, malam) including (Date X, pagi)
+      
+      // Query 1: Get latest stock_ore from previous shifts (not just H-1 malam)
+      let stockOreQuery = supabase
         .from("operation_logs")
-        .select("stock_ore, washing_volume, barging_volume")
-        .eq("date", previousDate)
-        .eq("shift", "malam")
+        .select("stock_ore, date, shift")
         .is("deleted_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        .not("stock_ore", "is", null)
+        .gt("stock_ore", 0);
+      
+      if (currentShift === 'pagi') {
+        // Before today pagi = any shift before today
+        stockOreQuery = stockOreQuery.lt("date", currentDate);
+      } else {
+        // Before today malam = today pagi OR any day before today
+        stockOreQuery = stockOreQuery.or(`date.lt.${currentDate},and(date.eq.${currentDate},shift.eq.pagi)`);
+      }
+      
+      const { data: prevStockData, error: prevError } = await stockOreQuery
+        .order("date", { ascending: false })
+        .order("shift", { ascending: false }) // 'pagi' > 'malam' alphabetically, but we want malam first
+        .limit(5); // Get a few to pick the right one
       
       if (prevError) throw prevError;
+      
+      // Sort properly: date DESC, then malam before pagi
+      const sorted = (prevStockData || []).sort((a, b) => {
+        if (a.date !== b.date) return a.date > b.date ? -1 : 1;
+        // malam should come before pagi (malam is later in the day)
+        if (a.shift === 'malam' && b.shift === 'pagi') return -1;
+        if (a.shift === 'pagi' && b.shift === 'malam') return 1;
+        return 0;
+      });
+      
+      const latestStock = sorted.length > 0 ? sorted[0].stock_ore || 0 : 0;
       
       // For MALAM shift, also get today's PAGI washing volume
       let washingPagi = 0;
       if (currentShift === 'malam') {
-        const todayDate = format(date, 'yyyy-MM-dd');
         const { data: pagiLog, error: pagiError } = await supabase
           .from("operation_logs")
           .select("washing_volume")
-          .eq("date", todayDate)
+          .eq("date", currentDate)
           .eq("shift", "pagi")
           .is("deleted_at", null)
           .order("created_at", { ascending: false })
@@ -1199,7 +1221,7 @@ export function usePreviousDayStockOre(date: Date | null, currentShift: 'pagi' |
       }
       
       return {
-        stockOre: prevNightLog?.stock_ore || 0,
+        stockOre: latestStock,
         washingPagi,
       };
     },
