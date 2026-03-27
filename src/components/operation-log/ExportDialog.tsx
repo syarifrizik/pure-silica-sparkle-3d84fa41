@@ -350,10 +350,10 @@ export function ExportDialog({
       // Only show section if at least one shift has notes
       if (malamNote || pagiNote) {
         const malamText = malamNote
-          ? (isFormal && malamNote.length > 150 ? malamNote.substring(0, 150) + '...' : formatNotesWithBullets(malamNote))
+          ? formatNotesWithBullets(malamNote)
           : 'Tidak ada catatan';
         const pagiText = pagiNote
-          ? (isFormal && pagiNote.length > 150 ? pagiNote.substring(0, 150) + '...' : formatNotesWithBullets(pagiNote))
+          ? formatNotesWithBullets(pagiNote)
           : 'Tidak ada catatan';
         
         // If only 1 shift in data, show just that shift

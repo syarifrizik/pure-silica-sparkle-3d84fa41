@@ -52,6 +52,8 @@ export function QuickInputTable({ equipments, onChange, onClose, categorySetting
   const [pasteStatus, setPasteStatus] = useState<{ field: string; count: number } | null>(null);
   const [activeCell, setActiveCell] = useState<CellRef | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
+  // Double-tap duplicate state
+  const [pendingDuplicate, setPendingDuplicate] = useState<{ index: number; timestamp: number } | null>(null);
   const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const tableRef = useRef<HTMLTableElement>(null);
   
@@ -693,37 +695,52 @@ export function QuickInputTable({ equipments, onChange, onClose, categorySetting
     onChange(updated);
   }, [equipments, onChange, saveToHistory]);
 
-  // Duplicate equipment row - same equipment identity but blank operator/HM/KM
+  // Duplicate equipment row with double-tap confirmation
   const duplicateEquipment = useCallback((index: number) => {
-    saveToHistory(equipments);
+    const now = Date.now();
     const source = equipments[index];
-    const duplicate: EquipmentLogInput = {
-      equipment_name: source.equipment_name,
-      equipment_code: source.equipment_code,
-      operator_name: '',
-      hm_start: '',
-      hm_end: '',
-      km_start: '',
-      km_end: '',
-      fuel_used: '',
-      status: 'standby',
-      notes: '',
-      uses_hm: source.uses_hm,
-      uses_km: source.uses_km,
-      uses_fuel: source.uses_fuel,
-      is_production: source.is_production,
-      hm_pending: false,
-      fuel_pending: false,
-      km_pending: false,
-      vendor: source.vendor,
-      category: source.category,
-    };
-    const updated = [...equipments];
-    updated.splice(index + 1, 0, duplicate);
-    onChange(updated);
-    // Focus the new row's operator
-    setTimeout(() => focusCell(index + 1, 'operator_name'), 100);
-  }, [equipments, onChange, saveToHistory, focusCell]);
+    
+    // Check if second tap within 3 seconds
+    if (pendingDuplicate && pendingDuplicate.index === index && (now - pendingDuplicate.timestamp) < 3000) {
+      setPendingDuplicate(null);
+      saveToHistory(equipments);
+      const duplicate: EquipmentLogInput = {
+        equipment_name: source.equipment_name,
+        equipment_code: source.equipment_code,
+        operator_name: '',
+        hm_start: '',
+        hm_end: '',
+        km_start: '',
+        km_end: '',
+        fuel_used: '',
+        status: 'standby',
+        notes: '',
+        uses_hm: source.uses_hm,
+        uses_km: source.uses_km,
+        uses_fuel: source.uses_fuel,
+        is_production: source.is_production,
+        hm_pending: false,
+        fuel_pending: false,
+        km_pending: false,
+        vendor: source.vendor,
+        category: source.category,
+      };
+      const updated = [...equipments];
+      updated.splice(index + 1, 0, duplicate);
+      onChange(updated);
+      setTimeout(() => focusCell(index + 1, 'operator_name'), 100);
+      return;
+    }
+    
+    // First tap
+    setPendingDuplicate({ index, timestamp: now });
+    setTimeout(() => {
+      setPendingDuplicate(prev => {
+        if (prev && prev.index === index && prev.timestamp === now) return null;
+        return prev;
+      });
+    }, 3000);
+  }, [equipments, onChange, saveToHistory, focusCell, pendingDuplicate]);
 
   // Calculate totals
   const totals = useMemo(() => {
@@ -1272,27 +1289,46 @@ export function QuickInputTable({ equipments, onChange, onClose, categorySetting
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="h-7 w-7 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                className={cn(
+                                  "h-7 w-7",
+                                  pendingDuplicate?.index === originalIndex
+                                    ? "text-amber-600 bg-amber-50 hover:bg-amber-100 animate-pulse"
+                                    : "text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                )}
                                 onClick={() => duplicateEquipment(originalIndex)}
                               >
                                 <Copy className="h-3.5 w-3.5" />
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent>
-                              <p className="text-xs">Duplikat baris (operator berbeda, unit sama)</p>
+                              <p className="text-xs">
+                                {pendingDuplicate?.index === originalIndex
+                                  ? `Tekan sekali lagi untuk duplikat ${eq.equipment_code || eq.equipment_name}`
+                                  : "Tekan 2x untuk duplikat (operator/HM berbeda, unit sama)"}
+                              </p>
                             </TooltipContent>
                           </Tooltip>
                         </TooltipProvider>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => deleteEquipment(originalIndex)}
-                          title="Hapus alat"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        {/* Only show delete for duplicate rows (not first occurrence of each equipment_code) */}
+                        {(() => {
+                          const code = (eq.equipment_code || eq.equipment_name).toLowerCase().trim();
+                          const firstIdx = equipments.findIndex(e => 
+                            (e.equipment_code || e.equipment_name).toLowerCase().trim() === code
+                          );
+                          const isDuplicate = firstIdx !== originalIndex;
+                          return isDuplicate ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              onClick={() => deleteEquipment(originalIndex)}
+                              title="Hapus duplikat"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          ) : null;
+                        })()}
                       </div>
                     </TableCell>
                   </TableRow>

@@ -2150,7 +2150,11 @@ function LogTable({
                           status: (eq as any).status,
                           is_production: (eq as any).is_production !== false,
                         }));
-                        const operasiCount = eqLogs.filter(eq => eq.is_production && eq.status === 'operasi').length;
+                        const uniqueOperasiCodes = new Set(
+                          eqLogs.filter(eq => eq.is_production && eq.status === 'operasi')
+                            .map(eq => (eq.equipment_code || eq.equipment_name).toLowerCase().trim())
+                        );
+                        const operasiCount = uniqueOperasiCodes.size;
                         const totalProd = getUniqueEquipmentCount(eqLogs as any, true);
                         return `${operasiCount}/${totalProd}`;
                       })()}

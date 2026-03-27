@@ -188,6 +188,8 @@ export function PublicEquipmentTable({
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   // Fuel mode: track selected non-production items (opt-in via checkbox)
   const [selectedNonProdKeys, setSelectedNonProdKeys] = useState<Set<string>>(new Set());
+  // Double-tap duplicate state
+  const [pendingDuplicate, setPendingDuplicate] = useState<{ index: number; timestamp: number } | null>(null);
   const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const tableRef = useRef<HTMLTableElement>(null);
   
@@ -632,31 +634,50 @@ export function PublicEquipmentTable({
     setIsTable2Open(true);
   }, [equipmentData, onDataChange]);
 
-  // Duplicate equipment row (same unit, different operator/HM/KM)
+  // Duplicate equipment row with double-tap confirmation
   const handleDuplicateEquipment = useCallback((originalIndex: number) => {
+    const now = Date.now();
     const source = equipmentData[originalIndex];
-    const duplicate: EquipmentSubmission = {
-      equipment_name: source.equipment_name,
-      equipment_code: source.equipment_code,
-      operator_name: '',
-      hm_start: undefined,
-      hm_end: undefined,
-      km_start: undefined,
-      km_end: undefined,
-      fuel_used: undefined,
-      status: 'standby',
-      uses_hm: source.uses_hm,
-      uses_km: source.uses_km,
-      uses_fuel: source.uses_fuel,
-      is_production: source.is_production,
-      hm_pending: false,
-      fuel_pending: false,
-      _isDuplicate: true,
-    } as any;
-    const updated = [...equipmentData];
-    updated.splice(originalIndex + 1, 0, duplicate);
-    onDataChange(updated);
-  }, [equipmentData, onDataChange]);
+    const equipName = source.equipment_code || source.equipment_name;
+    
+    // Check if this is the second tap within 3 seconds
+    if (pendingDuplicate && pendingDuplicate.index === originalIndex && (now - pendingDuplicate.timestamp) < 3000) {
+      // Second tap - execute duplicate
+      setPendingDuplicate(null);
+      const duplicate: EquipmentSubmission = {
+        equipment_name: source.equipment_name,
+        equipment_code: source.equipment_code,
+        operator_name: '',
+        hm_start: undefined,
+        hm_end: undefined,
+        km_start: undefined,
+        km_end: undefined,
+        fuel_used: undefined,
+        status: 'standby',
+        uses_hm: source.uses_hm,
+        uses_km: source.uses_km,
+        uses_fuel: source.uses_fuel,
+        is_production: source.is_production,
+        hm_pending: false,
+        fuel_pending: false,
+        _isDuplicate: true,
+      } as any;
+      const updated = [...equipmentData];
+      updated.splice(originalIndex + 1, 0, duplicate);
+      onDataChange(updated);
+      return;
+    }
+    
+    // First tap - show info toast
+    setPendingDuplicate({ index: originalIndex, timestamp: now });
+    // Auto-reset after 3 seconds
+    setTimeout(() => {
+      setPendingDuplicate(prev => {
+        if (prev && prev.index === originalIndex && prev.timestamp === now) return null;
+        return prev;
+      });
+    }, 3000);
+  }, [equipmentData, onDataChange, pendingDuplicate]);
 
   // Validate manual equipment name
   const validateManualEquipmentName = useCallback((originalIndex: number, name: string) => {
@@ -1856,7 +1877,7 @@ export function PublicEquipmentTable({
                             </Select>
                           </TableCell>
                         )}
-                        {!isReadOnly && (
+                        {!isReadOnly && (linkType === 'production' || linkType === 'hm_km' || linkType === 'full') && (
                           <TableCell className="p-1">
                             <div className="flex items-center gap-0.5">
                               <TooltipProvider>
@@ -1866,14 +1887,23 @@ export function PublicEquipmentTable({
                                       type="button"
                                       variant="ghost"
                                       size="icon"
-                                      className="h-7 w-7 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                      className={cn(
+                                        "h-7 w-7",
+                                        pendingDuplicate?.index === originalIndex
+                                          ? "text-amber-600 bg-amber-50 hover:bg-amber-100 animate-pulse"
+                                          : "text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                      )}
                                       onClick={() => handleDuplicateEquipment(originalIndex)}
                                     >
                                       <Copy className="h-3.5 w-3.5" />
                                     </Button>
                                   </TooltipTrigger>
                                   <TooltipContent>
-                                    <p className="text-xs">Duplikat baris (operator berbeda, unit sama)</p>
+                                    <p className="text-xs">
+                                      {pendingDuplicate?.index === originalIndex
+                                        ? `Tekan sekali lagi untuk duplikat ${eq.equipment_code || eq.equipment_name}`
+                                        : "Tekan 2x untuk duplikat (operator/HM berbeda, unit sama)"}
+                                    </p>
                                   </TooltipContent>
                                 </Tooltip>
                               </TooltipProvider>

@@ -302,14 +302,25 @@ export default function OperationLogForm() {
     // Total data operasional = semua equipment yang di-select
     const totalOperasional = formData.equipments.filter(eq => eq.equipment_name.trim()).length;
     
-    // Total alat = HANYA alat produksi (Tabel 1: is_production=true)
-    const realEquipmentCount = productionEquipments.length;
+    // Count unique units by equipment_code (duplicated rows = same unit)
+    const uniqueProductionCodes = new Set(
+      productionEquipments.map(eq => (eq.equipment_code || eq.equipment_name).toLowerCase().trim())
+    );
+    const realEquipmentCount = uniqueProductionCodes.size;
     
-    // === RINGKASAN STATUS dengan total count - HANYA DARI TABEL 1 ===
-    const operasiCount = productionEquipments.filter(eq => eq.status === 'operasi').length;
-    const standbyCount = productionEquipments.filter(eq => eq.status === 'standby').length;
-    const breakdownCount = productionEquipments.filter(eq => eq.status === 'breakdown').length;
-    const maintenanceCount = productionEquipments.filter(eq => eq.status === 'maintenance').length;
+    // === RINGKASAN STATUS dengan unique count - HANYA DARI TABEL 1 ===
+    const getUniqueCountByStatus = (status: string) => {
+      const codes = new Set(
+        productionEquipments
+          .filter(eq => eq.status === status)
+          .map(eq => (eq.equipment_code || eq.equipment_name).toLowerCase().trim())
+      );
+      return codes.size;
+    };
+    const operasiCount = getUniqueCountByStatus('operasi');
+    const breakdownCount = getUniqueCountByStatus('breakdown');
+    const maintenanceCount = getUniqueCountByStatus('maintenance');
+    const standbyCount = realEquipmentCount - operasiCount - breakdownCount - maintenanceCount;
     
     const statusSummary: string[] = [];
     if (operasiCount > 0) statusSummary.push(`${operasiCount} Operasi`);

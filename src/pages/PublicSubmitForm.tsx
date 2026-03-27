@@ -215,14 +215,25 @@ const AutoNotesSection = ({ equipmentData }: { equipmentData: EquipmentSubmissio
     return eq.uses_hm !== false || eq.uses_km === true;
   });
   
-  // Calculate status counts dari production equipment saja
-  const operasiCount = productionEquipments.filter(eq => eq.status === 'operasi').length;
-  const standbyCount = productionEquipments.filter(eq => eq.status === 'standby' || (!eq.status && eq.is_production === true)).length;
-  const breakdownCount = productionEquipments.filter(eq => eq.status === 'breakdown').length;
-  const maintenanceCount = productionEquipments.filter(eq => eq.status === 'maintenance').length;
-  
-  const totalAlat = productionEquipments.length;
+  // Calculate status counts using unique equipment_code (duplikat = 1 unit)
+  const uniqueProductionCodes = new Set(
+    productionEquipments.map(eq => (eq.equipment_code || eq.equipment_name).toLowerCase().trim())
+  );
+  const totalAlat = uniqueProductionCodes.size;
   const totalData = equipmentData.filter(eq => eq.equipment_name.trim()).length;
+  
+  const getUniqueCountByStatus = (status: string) => {
+    const codes = new Set(
+      productionEquipments
+        .filter(eq => eq.status === status)
+        .map(eq => (eq.equipment_code || eq.equipment_name).toLowerCase().trim())
+    );
+    return codes.size;
+  };
+  const operasiCount = getUniqueCountByStatus('operasi');
+  const breakdownCount = getUniqueCountByStatus('breakdown');
+  const maintenanceCount = getUniqueCountByStatus('maintenance');
+  const standbyCount = totalAlat - operasiCount - breakdownCount - maintenanceCount;
   
   // Status summary
   const statusParts: string[] = [];
