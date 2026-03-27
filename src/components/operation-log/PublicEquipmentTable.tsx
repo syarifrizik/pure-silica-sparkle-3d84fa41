@@ -1877,7 +1877,7 @@ export function PublicEquipmentTable({
                             </Select>
                           </TableCell>
                         )}
-                        {!isReadOnly && (
+                        {!isReadOnly && (linkType === 'production' || linkType === 'hm_km' || linkType === 'full') && (
                           <TableCell className="p-1">
                             <div className="flex items-center gap-0.5">
                               <TooltipProvider>
@@ -1887,14 +1887,23 @@ export function PublicEquipmentTable({
                                       type="button"
                                       variant="ghost"
                                       size="icon"
-                                      className="h-7 w-7 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                      className={cn(
+                                        "h-7 w-7",
+                                        pendingDuplicate?.index === originalIndex
+                                          ? "text-amber-600 bg-amber-50 hover:bg-amber-100 animate-pulse"
+                                          : "text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                      )}
                                       onClick={() => handleDuplicateEquipment(originalIndex)}
                                     >
                                       <Copy className="h-3.5 w-3.5" />
                                     </Button>
                                   </TooltipTrigger>
                                   <TooltipContent>
-                                    <p className="text-xs">Duplikat baris (operator berbeda, unit sama)</p>
+                                    <p className="text-xs">
+                                      {pendingDuplicate?.index === originalIndex
+                                        ? `Tekan sekali lagi untuk duplikat ${eq.equipment_code || eq.equipment_name}`
+                                        : "Tekan 2x untuk duplikat (operator/HM berbeda, unit sama)"}
+                                    </p>
                                   </TooltipContent>
                                 </Tooltip>
                               </TooltipProvider>
