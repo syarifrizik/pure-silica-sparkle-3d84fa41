@@ -93,6 +93,19 @@ export function generateFullAutoNotes(input: AutoNotesInput): string {
     notes.push(`Ringkasan: ${realEquipmentCount} Unit Produksi (${statusParts.join(", ")})`);
   }
 
+  // Note about duplicated units (same equipment_code with multiple rows)
+  const codeCountMap = new Map<string, number>();
+  productionEquipments.forEach(eq => {
+    const key = (eq.equipment_code || eq.equipment_name).toLowerCase().trim();
+    codeCountMap.set(key, (codeCountMap.get(key) || 0) + 1);
+  });
+  const duplicatedUnits = Array.from(codeCountMap.entries())
+    .filter(([_, count]) => count > 1)
+    .map(([code, count]) => `${code.toUpperCase()} (${count} operator)`);
+  if (duplicatedUnits.length > 0) {
+    notes.push(`Unit multi-operator: ${duplicatedUnits.join(", ")}`);
+  }
+
   // Weather summary
   const weatherEntriesResolved = weatherEntries && weatherEntries.length > 0
     ? weatherEntries
