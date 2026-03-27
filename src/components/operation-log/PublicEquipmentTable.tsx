@@ -188,6 +188,8 @@ export function PublicEquipmentTable({
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   // Fuel mode: track selected non-production items (opt-in via checkbox)
   const [selectedNonProdKeys, setSelectedNonProdKeys] = useState<Set<string>>(new Set());
+  // Double-tap duplicate state
+  const [pendingDuplicate, setPendingDuplicate] = useState<{ index: number; timestamp: number } | null>(null);
   const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const tableRef = useRef<HTMLTableElement>(null);
   
