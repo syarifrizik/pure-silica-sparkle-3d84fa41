@@ -1386,7 +1386,7 @@ export default function OperationLogList() {
                     <span className="text-sm text-muted-foreground">Menghitung total...</span>
                   </div>
                 ) : (
-                  <OperationLogStats logs={allFilteredLogs && allFilteredLogs.length > 0 ? allFilteredLogs : logs} />
+                  <OperationLogStats logs={allFilteredLogsWithResolvedStockOre.length > 0 ? allFilteredLogsWithResolvedStockOre : logs} />
                 )}
               </div>
 
