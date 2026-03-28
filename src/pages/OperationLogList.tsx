@@ -323,6 +323,11 @@ export default function OperationLogList() {
     weather: filters.weather,
     pitLocation: filters.pitLocation,
   });
+
+  // Fetch full history up to the current period end so stock ore can be resolved forward correctly
+  const { data: stockOreHistoryLogs } = useAllOperationLogs({
+    endDate: dateRange.end,
+  });
   
   // PERBAIKAN: useAllOperationLogs sekarang selalu aktif (enabled: true)
   // sehingga tidak perlu refetch manual untuk chart mode atau export
@@ -331,9 +336,6 @@ export default function OperationLogList() {
   const allLogs = queryResult?.data || [];
   const totalPages = queryResult?.totalPages || 1;
   const totalCount = queryResult?.totalCount || 0;
-  
-  // Use allFilteredLogs for charts, paginated logs for list
-  const logsForCharts = displayMode === "chart" && allFilteredLogs ? allFilteredLogs : allLogs;
 
   // Live auto refresh when submit page writes new operation/equipment data
   const liveRefreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -369,11 +371,76 @@ export default function OperationLogList() {
     };
   }, [scheduleLiveRefresh]);
 
+  // Resolve stock ore using full history up to current period end,
+  // so stale downstream DB rows don't break the dashboard card.
+  const resolvedStockOreByLogId = useMemo(() => {
+    const history = stockOreHistoryLogs || [];
+    const shiftOrder = (shift?: string) => (shift === "pagi" ? 0 : 1);
+    const washingPagiByDate = new Map<string, number>();
+
+    history.forEach((log) => {
+      if (log.shift === "pagi") {
+        washingPagiByDate.set(log.date, Number(log.washing_volume || 0));
+      }
+    });
+
+    let carry = 0;
+    const resolved = new Map<string, number>();
+
+    [...history]
+      .sort((a, b) => a.date.localeCompare(b.date) || shiftOrder(a.shift) - shiftOrder(b.shift))
+      .forEach((log) => {
+        const rawStock = Number(log.stock_ore || 0);
+        const washingMalam = Number(log.washing_volume || 0);
+        const bargingMalam = Number(log.barging_volume || 0);
+        const stockOreAdded = Number(log.stock_ore_added || 0);
+
+        if (log.shift === "pagi") {
+          const resolvedStock = carry > 0 ? carry : rawStock;
+          resolved.set(log.id, resolvedStock);
+          if (carry === 0 && rawStock > 0) {
+            carry = rawStock;
+          }
+          return;
+        }
+
+        const washingPagi = washingPagiByDate.get(log.date) || 0;
+        const hasMovement = washingPagi > 0 || washingMalam > 0 || bargingMalam > 0 || stockOreAdded > 0;
+        let resolvedStock = carry;
+
+        if (hasMovement) {
+          resolvedStock = carry + washingPagi + washingMalam - bargingMalam + stockOreAdded;
+        } else if (carry === 0 && rawStock > 0) {
+          resolvedStock = rawStock;
+        }
+
+        carry = resolvedStock;
+        resolved.set(log.id, resolvedStock);
+      });
+
+    return resolved;
+  }, [stockOreHistoryLogs]);
+
+  const logsWithResolvedStockOre = useMemo(() => {
+    return allLogs.map((log) => ({
+      ...log,
+      stock_ore: resolvedStockOreByLogId.get(log.id) ?? log.stock_ore,
+    }));
+  }, [allLogs, resolvedStockOreByLogId]);
+
+  const allFilteredLogsWithResolvedStockOre = useMemo(() => {
+    const source = allFilteredLogs || [];
+    return source.map((log) => ({
+      ...log,
+      stock_ore: resolvedStockOreByLogId.get(log.id) ?? log.stock_ore,
+    }));
+  }, [allFilteredLogs, resolvedStockOreByLogId]);
+
   // Filter logs by search query (client-side)
   const logs = useMemo(() => {
-    if (!searchQuery.trim()) return allLogs;
+    if (!searchQuery.trim()) return logsWithResolvedStockOre;
     const query = searchQuery.toLowerCase();
-    return allLogs.filter((log) => {
+    return logsWithResolvedStockOre.filter((log) => {
       const dateStr = format(new Date(log.date), "dd MMM yyyy", { locale: idLocale }).toLowerCase();
       const shiftStr = log.shift === "pagi" ? "pagi" : "malam";
       const title = (log.report_title || "").toLowerCase();
@@ -389,7 +456,11 @@ export default function OperationLogList() {
         autoNotes.includes(query)
       );
     });
-  }, [allLogs, searchQuery]);
+  }, [logsWithResolvedStockOre, searchQuery]);
+
+  const logsForCharts = displayMode === "chart" && allFilteredLogsWithResolvedStockOre.length > 0
+    ? allFilteredLogsWithResolvedStockOre
+    : logsWithResolvedStockOre;
 
   const handleDelete = () => {
     if (deleteId && user) {
@@ -1315,7 +1386,7 @@ export default function OperationLogList() {
                     <span className="text-sm text-muted-foreground">Menghitung total...</span>
                   </div>
                 ) : (
-                  <OperationLogStats logs={allFilteredLogs && allFilteredLogs.length > 0 ? allFilteredLogs : logs} />
+                  <OperationLogStats logs={allFilteredLogsWithResolvedStockOre.length > 0 ? allFilteredLogsWithResolvedStockOre : logs} />
                 )}
               </div>
 
@@ -1704,8 +1775,8 @@ export default function OperationLogList() {
         periodLabel={getPeriodLabel()}
         periodType={viewType === "all" ? "all" : viewType}
         isExporting={isExporting}
-        logs={allFilteredLogs && allFilteredLogs.length > 0 ? allFilteredLogs : logs}
-        totalCount={allFilteredLogs?.length || totalCount}
+        logs={allFilteredLogsWithResolvedStockOre.length > 0 ? allFilteredLogsWithResolvedStockOre : logs}
+        totalCount={allFilteredLogsWithResolvedStockOre.length || totalCount}
       />
 
       {/* Bulk Upload Dialog */}
