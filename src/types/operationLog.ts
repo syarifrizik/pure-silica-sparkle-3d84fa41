@@ -130,6 +130,8 @@ export interface EquipmentLogInput {
   previous_status?: 'operasi' | 'standby' | 'breakdown' | 'maintenance' | '-';
   // Production flag from category settings: true = Tabel 1 (Produksi), false = Tabel 2 (BBM Lainnya)
   is_production?: boolean;
+  // Flag for duplicated rows (multi-operator same unit)
+  _isDuplicate?: boolean;
 }
 
 // SIMPLIFIED: Removed "mendung" - untuk operasional tambang hanya perlu: Cerah/Hujan/Hujan Lebat

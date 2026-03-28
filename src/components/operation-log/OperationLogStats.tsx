@@ -13,19 +13,17 @@ export function OperationLogStats({ logs }: OperationLogStatsProps) {
   const totalBarging = logs.reduce((sum, log) => sum + (log.barging_volume || 0), 0);
   const totalTarget = logs.reduce((sum, log) => sum + (log.production_target || 0), 0);
   
-  const sortedLogs = [...logs].sort((a, b) => {
-    const dateCompare = new Date(b.date).getTime() - new Date(a.date).getTime();
-    if (dateCompare !== 0) return dateCompare;
-    return b.shift === 'malam' ? 1 : a.shift === 'malam' ? -1 : 0;
-  });
-  
-  const latestNightLog = sortedLogs.find(log => 
-    log.shift === 'malam' && log.stock_ore !== null && log.stock_ore !== undefined && log.stock_ore !== 0
-  );
-  
-  const latestStockOre = latestNightLog?.stock_ore 
-    || sortedLogs.find(log => log.stock_ore !== null && log.stock_ore !== undefined && log.stock_ore !== 0)?.stock_ore 
-    || 0;
+  // Resolve stock_ore chain: sort ascending, propagate last valid value forward
+  const shiftRank = (s?: string) => s === 'malam' ? 1 : 0;
+  const resolvedLogs = [...logs]
+    .sort((a, b) => a.date === b.date ? shiftRank(a.shift) - shiftRank(b.shift) : a.date.localeCompare(b.date))
+    .reduce((acc, log) => {
+      const prevStock = acc.length > 0 ? acc[acc.length - 1].resolved : 0;
+      const resolved = (log.stock_ore != null && log.stock_ore !== 0) ? log.stock_ore : prevStock;
+      acc.push({ ...log, resolved });
+      return acc;
+    }, [] as (typeof logs[0] & { resolved: number })[]);
+  const latestStockOre = resolvedLogs.length > 0 ? resolvedLogs[resolvedLogs.length - 1].resolved : 0;
 
   const allEquipmentLogs = logs.flatMap((log) => log.equipment_logs || []);
   const totalHM = allEquipmentLogs.reduce(
