@@ -696,9 +696,10 @@ export function QuickInputTable({ equipments, onChange, onClose, categorySetting
   }, [equipments, onChange, saveToHistory]);
 
   // Duplicate equipment row with double-tap confirmation
-  const duplicateEquipment = useCallback((index: number) => {
+  const duplicateEquipment = useCallback(async (index: number) => {
     const now = Date.now();
     const source = equipments[index];
+    const equipName = source.equipment_code || source.equipment_name;
     
     // Check if second tap within 3 seconds
     if (pendingDuplicate && pendingDuplicate.index === index && (now - pendingDuplicate.timestamp) < 3000) {
@@ -714,16 +715,14 @@ export function QuickInputTable({ equipments, onChange, onClose, categorySetting
         km_end: '',
         fuel_used: '',
         status: 'standby',
-        notes: '',
         uses_hm: source.uses_hm,
         uses_km: source.uses_km,
         uses_fuel: source.uses_fuel,
         is_production: source.is_production,
         hm_pending: false,
-        fuel_pending: false,
         km_pending: false,
-        vendor: source.vendor,
-        category: source.category,
+        fuel_pending: false,
+        _isDuplicate: true,
       };
       const updated = [...equipments];
       updated.splice(index + 1, 0, duplicate);
@@ -732,8 +731,13 @@ export function QuickInputTable({ equipments, onChange, onClose, categorySetting
       return;
     }
     
-    // First tap
+    // First tap - show toast info (works on mobile too)
     setPendingDuplicate({ index, timestamp: now });
+    const { toast } = await import('sonner');
+    toast.info(`Tekan sekali lagi untuk duplikat ${equipName}`, {
+      description: 'Berguna jika unit ini punya >1 operator/shift.',
+      duration: 3000,
+    });
     setTimeout(() => {
       setPendingDuplicate(prev => {
         if (prev && prev.index === index && prev.timestamp === now) return null;

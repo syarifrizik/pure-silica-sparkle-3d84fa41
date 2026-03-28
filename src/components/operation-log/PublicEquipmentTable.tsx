@@ -635,7 +635,7 @@ export function PublicEquipmentTable({
   }, [equipmentData, onDataChange]);
 
   // Duplicate equipment row with double-tap confirmation
-  const handleDuplicateEquipment = useCallback((originalIndex: number) => {
+  const handleDuplicateEquipment = useCallback(async (originalIndex: number) => {
     const now = Date.now();
     const source = equipmentData[originalIndex];
     const equipName = source.equipment_code || source.equipment_name;
@@ -668,8 +668,13 @@ export function PublicEquipmentTable({
       return;
     }
     
-    // First tap - show info toast
+    // First tap - show info toast (works on mobile too, not just hover tooltip)
     setPendingDuplicate({ index: originalIndex, timestamp: now });
+    const { toast } = await import('sonner');
+    toast.info(`Tekan sekali lagi untuk duplikat ${equipName}`, {
+      description: 'Berguna jika unit ini punya >1 operator/shift.',
+      duration: 3000,
+    });
     // Auto-reset after 3 seconds
     setTimeout(() => {
       setPendingDuplicate(prev => {
