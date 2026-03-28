@@ -714,6 +714,7 @@ export function QuickInputTable({ equipments, onChange, onClose, categorySetting
         km_start: '',
         km_end: '',
         fuel_used: '',
+        notes: '',
         status: 'standby',
         uses_hm: source.uses_hm,
         uses_km: source.uses_km,
